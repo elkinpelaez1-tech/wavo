@@ -63,6 +63,7 @@ export default function ContactsPage() {
   const [totalCount, setTotalCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
+  const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [form, setForm] = useState({ name: '', phone: '', tags: '' });
   const [showUpgrade, setShowUpgrade] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -88,16 +89,43 @@ export default function ContactsPage() {
 
   useEffect(() => { load(); }, []);
 
+  const tagSummaries = useMemo(() => {
+    const counts = new Map<string, { tag: string; count: number }>();
+    contacts.forEach((c) => {
+      const seenForContact = new Set<string>();
+      normalizeContactTags(c.tags).forEach((t) => {
+        const key = t.toLowerCase();
+        if (seenForContact.has(key)) return;
+        seenForContact.add(key);
+        const existing = counts.get(key);
+        if (existing) {
+          existing.count += 1;
+        } else {
+          counts.set(key, { tag: t, count: 1 });
+        }
+      });
+    });
+    return Array.from(counts.values()).sort(
+      (a, b) => b.count - a.count || a.tag.localeCompare(b.tag, 'es', { sensitivity: 'base' }),
+    );
+  }, [contacts]);
+
   const filteredContacts = useMemo(() => {
-    if (!searchQuery.trim()) return contacts;
     const q = searchQuery.toLowerCase().trim();
+    const activeTag = selectedTag ? selectedTag.toLowerCase() : null;
+    if (!q && !activeTag) return contacts;
     return contacts.filter((c) => {
+      const contactTags = normalizeContactTags(c.tags);
+      if (activeTag && !contactTags.some((t) => t.toLowerCase() === activeTag)) {
+        return false;
+      }
+      if (!q) return true;
       const nameMatch = (c.name || '').toLowerCase().includes(q);
       const phoneMatch = (c.phone || '').includes(q) || (c.phone_normalized || '').includes(q);
-      const tagsMatch = normalizeContactTags(c.tags).some((t) => t.toLowerCase().includes(q));
+      const tagsMatch = contactTags.some((t) => t.toLowerCase().includes(q));
       return nameMatch || phoneMatch || tagsMatch;
     });
-  }, [contacts, searchQuery]);
+  }, [contacts, searchQuery, selectedTag]);
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -259,6 +287,59 @@ export default function ContactsPage() {
         </label>
       </div>
 
+      {/* Tarjetas horizontales de etiquetas */}
+      {!loading && tagSummaries.length > 0 && (
+        <div className="flex items-center gap-2 overflow-x-auto pb-1">
+          <button
+            type="button"
+            onClick={() => setSelectedTag(null)}
+            className={`shrink-0 inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-semibold transition-all whitespace-nowrap ${
+              selectedTag === null
+                ? 'bg-[#087F5B] text-white border-[#087F5B] shadow-2xs'
+                : 'bg-white text-[#17201C] border-[#E4ECE7] hover:bg-[#F1FAF5] hover:border-[#0F8F6F]/40'
+            }`}
+          >
+            <span>Todos</span>
+            <span
+              className={`text-[11px] px-1.5 py-0.5 rounded-full font-bold leading-none ${
+                selectedTag === null
+                  ? 'bg-white/20 text-white'
+                  : 'bg-[#F8FAF9] text-[#64716B]'
+              }`}
+            >
+              {totalCount}
+            </span>
+          </button>
+
+          {tagSummaries.map(({ tag, count }) => {
+            const isSelected = selectedTag?.toLowerCase() === tag.toLowerCase();
+            return (
+              <button
+                key={tag}
+                type="button"
+                onClick={() => setSelectedTag(isSelected ? null : tag)}
+                className={`shrink-0 inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-semibold transition-all whitespace-nowrap ${
+                  isSelected
+                    ? 'bg-[#087F5B] text-white border-[#087F5B] shadow-2xs'
+                    : 'bg-white text-[#17201C] border-[#E4ECE7] hover:bg-[#F1FAF5] hover:border-[#0F8F6F]/40'
+                }`}
+              >
+                <span>{tag}</span>
+                <span
+                  className={`text-[11px] px-1.5 py-0.5 rounded-full font-bold leading-none ${
+                    isSelected
+                      ? 'bg-white/20 text-white'
+                      : 'bg-[#E8F7F0] text-[#0F8F6F]'
+                  }`}
+                >
+                  {count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {/* Agregar contacto */}
       <div className="card space-y-3">
         <h2 className="text-xs font-semibold text-[#17201C] uppercase tracking-wider">Agregar nuevo contacto</h2>
@@ -298,8 +379,8 @@ export default function ContactsPage() {
           <div>
             <h2 className="text-sm font-bold text-[#17201C]">Directorio de Contactos</h2>
             <p className="text-xs text-[#64716B] mt-0.5 font-medium">
-              {searchQuery.trim()
-                ? `Mostrando ${filteredContacts.length} de ${totalCount} contactos registrados`
+              {searchQuery.trim() || selectedTag
+                ? `Mostrando ${filteredContacts.length} de ${totalCount} contactos registrados${selectedTag ? ` · Etiqueta: ${selectedTag}` : ''}`
                 : `${totalCount} ${totalCount === 1 ? 'contacto registrado' : 'contactos registrados'}`}
             </p>
           </div>
@@ -340,13 +421,20 @@ export default function ContactsPage() {
           <div className="text-center py-10">
             <p className="text-sm font-semibold text-[#17201C] mb-1">No se encontraron contactos</p>
             <p className="text-xs text-[#64716B]">
-              Ningún contacto coincide con &quot;<span className="font-semibold text-[#17201C]">{searchQuery}</span>&quot;.
+              {selectedTag && searchQuery.trim()
+                ? <>Ningún contacto con la etiqueta &quot;<span className="font-semibold text-[#17201C]">{selectedTag}</span>&quot; coincide con &quot;<span className="font-semibold text-[#17201C]">{searchQuery}</span>&quot;.</>
+                : selectedTag
+                  ? <>No hay contactos con la etiqueta &quot;<span className="font-semibold text-[#17201C]">{selectedTag}</span>&quot;.</>
+                  : <>Ningún contacto coincide con &quot;<span className="font-semibold text-[#17201C]">{searchQuery}</span>&quot;.</>}
             </p>
             <button
-              onClick={() => setSearchQuery('')}
+              onClick={() => {
+                setSearchQuery('');
+                setSelectedTag(null);
+              }}
               className="btn-secondary text-xs py-1.5 px-3 mt-3 inline-block"
             >
-              Limpiar búsqueda
+              Limpiar filtros
             </button>
           </div>
         ) : (
