@@ -2,6 +2,42 @@
 import { useEffect, useState, useMemo } from 'react';
 import api from '@/lib/api';
 
+const TAG_BADGE_STYLES = [
+  'bg-[#E8F7F0] text-[#0F8F6F] border-[#0F8F6F]/25',
+  'bg-blue-50 text-blue-700 border-blue-200/80',
+  'bg-amber-50 text-amber-800 border-amber-200/80',
+  'bg-purple-50 text-purple-700 border-purple-200/80',
+  'bg-teal-50 text-teal-700 border-teal-200/80',
+  'bg-rose-50 text-rose-700 border-rose-200/80',
+  'bg-indigo-50 text-indigo-700 border-indigo-200/80',
+  'bg-cyan-50 text-cyan-800 border-cyan-200/80',
+];
+
+function normalizeContactTags(rawTags: unknown): string[] {
+  if (Array.isArray(rawTags)) {
+    return rawTags
+      .filter((t): t is string => typeof t === 'string')
+      .map((t) => t.trim())
+      .filter(Boolean);
+  }
+  if (typeof rawTags === 'string' && rawTags.trim()) {
+    return rawTags
+      .split(',')
+      .map((t) => t.trim())
+      .filter(Boolean);
+  }
+  return [];
+}
+
+function getTagBadgeStyle(tag: string): string {
+  const normalized = tag.trim().toLowerCase();
+  let hash = 0;
+  for (let i = 0; i < normalized.length; i++) {
+    hash = (hash * 31 + normalized.charCodeAt(i)) >>> 0;
+  }
+  return TAG_BADGE_STYLES[hash % TAG_BADGE_STYLES.length];
+}
+
 export default function ContactsPage() {
   const [contacts, setContacts] = useState<any[]>([]);
   const [totalCount, setTotalCount] = useState(0);
@@ -32,7 +68,7 @@ export default function ContactsPage() {
     return contacts.filter((c) => {
       const nameMatch = (c.name || '').toLowerCase().includes(q);
       const phoneMatch = (c.phone || '').includes(q) || (c.phone_normalized || '').includes(q);
-      const tagsMatch = Array.isArray(c.tags) && c.tags.some((t: string) => (t || '').toLowerCase().includes(q));
+      const tagsMatch = normalizeContactTags(c.tags).some((t) => t.toLowerCase().includes(q));
       return nameMatch || phoneMatch || tagsMatch;
     });
   }, [contacts, searchQuery]);
@@ -274,29 +310,39 @@ export default function ContactsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E4ECE7]">
-                {filteredContacts.map((c) => (
-                  <tr key={c.id} className="hover:bg-[#F8FAF9] transition-colors">
-                    <td className="py-3 px-3 font-semibold text-[#17201C]">{c.name}</td>
-                    <td className="py-3 px-3 text-[#64716B] font-mono text-xs">{c.phone}</td>
-                    <td className="py-3 px-3">
-                      <div className="flex flex-wrap gap-1">
-                        {c.tags?.map((t: string) => (
-                          <span key={t} className="bg-[#E8F7F0] text-[#0F8F6F] border border-[#0F8F6F]/20 text-[11px] px-2 py-0.5 rounded-md font-medium">
-                            {t}
-                          </span>
-                        ))}
-                      </div>
-                    </td>
-                    <td className="py-3 px-3 text-right">
-                      <button
-                        onClick={() => handleDelete(c.id)}
-                        className="text-xs text-red-500 hover:text-red-700 font-medium transition-colors"
-                      >
-                        Eliminar
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                {filteredContacts.map((c) => {
+                  const contactTags = normalizeContactTags(c.tags);
+                  return (
+                    <tr key={c.id} className="hover:bg-[#F8FAF9] transition-colors">
+                      <td className="py-3 px-3 font-semibold text-[#17201C]">{c.name}</td>
+                      <td className="py-3 px-3 text-[#64716B] font-mono text-xs">{c.phone}</td>
+                      <td className="py-3 px-3">
+                        {contactTags.length > 0 ? (
+                          <div className="flex flex-wrap gap-1.5">
+                            {contactTags.map((t, idx) => (
+                              <span
+                                key={`${c.id}-tag-${idx}-${t}`}
+                                className={`inline-flex items-center border text-[11px] px-2.5 py-0.5 rounded-full font-semibold leading-tight whitespace-nowrap ${getTagBadgeStyle(t)}`}
+                              >
+                                {t}
+                              </span>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-xs text-[#64716B]/70 select-none">—</span>
+                        )}
+                      </td>
+                      <td className="py-3 px-3 text-right">
+                        <button
+                          onClick={() => handleDelete(c.id)}
+                          className="text-xs text-red-500 hover:text-red-700 font-medium transition-colors"
+                        >
+                          Eliminar
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

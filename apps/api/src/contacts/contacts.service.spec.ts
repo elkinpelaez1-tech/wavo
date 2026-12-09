@@ -98,6 +98,28 @@ describe('ContactsService', () => {
       );
       expect(result).toEqual({ data: mockContacts, total: 1, page: 1, limit: 50 });
     });
+
+    it('should return contacts with multiple tags and contacts without tags intact', async () => {
+      const mockContacts = [
+        { id: 'c1', name: 'Ana', phone: '573001111111', tags: ['VIP', 'Chile', 'Pasantia 2023'] },
+        { id: 'c2', name: 'Luis', phone: '573002222222', tags: [] },
+        { id: 'c3', name: 'Sofia', phone: '573003333333', tags: null },
+      ];
+
+      supabaseClientMock.order.mockResolvedValueOnce({
+        data: mockContacts,
+        count: 3,
+        error: null,
+      });
+
+      const result = await service.findAll('user-1', 1, 50);
+
+      expect(supabaseClientMock.select).toHaveBeenCalledWith('*', { count: 'exact' });
+      expect(result.data).toHaveLength(3);
+      expect(result.data[0].tags).toEqual(['VIP', 'Chile', 'Pasantia 2023']);
+      expect(result.data[1].tags).toEqual([]);
+      expect(result.data[2].tags).toBeNull();
+    });
   });
 
   describe('getTags', () => {
