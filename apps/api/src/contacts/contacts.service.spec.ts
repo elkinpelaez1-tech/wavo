@@ -198,4 +198,70 @@ describe('ContactsService', () => {
       expect(result).toEqual({ deleted_count: 0 });
     });
   });
+
+  describe('importBulk', () => {
+    it('should insert new contacts with deduplicated tags and ignore duplicates so existing contacts are never modified', async () => {
+      supabaseClientMock.upsert.mockReturnValueOnce({
+        select: jest.fn().mockResolvedValueOnce({
+          data: [{ id: 'new-1' }],
+          error: null,
+        }),
+      });
+
+      const result = await service.importBulk(
+        'user-1',
+        [
+          { name: 'Ana', phone: '+573001112233', tags: ['VIP', 'Barranquilla', 'vip', '  '] },
+          { name: 'Existente', phone: '+573009998877', tags: ['Barranquilla'] },
+        ],
+        'pro',
+      );
+
+      expect(supabaseClientMock.from).toHaveBeenCalledWith('contacts');
+      expect(supabaseClientMock.upsert).toHaveBeenCalledWith(
+        [
+          expect.objectContaining({
+            name: 'Ana',
+            phone: '+573001112233',
+            user_id: 'user-1',
+            tags: ['VIP', 'Barranquilla'],
+          }),
+          expect.objectContaining({
+            name: 'Existente',
+            phone: '+573009998877',
+            user_id: 'user-1',
+            tags: ['Barranquilla'],
+          }),
+        ],
+        { onConflict: 'user_id,phone_normalized', ignoreDuplicates: true },
+      );
+      expect(result).toEqual({ imported: 1, skipped: 1 });
+    });
+
+    it('should allow importing contacts without tags when no general tag is assigned', async () => {
+      supabaseClientMock.upsert.mockReturnValueOnce({
+        select: jest.fn().mockResolvedValueOnce({
+          data: [{ id: 'new-2' }],
+          error: null,
+        }),
+      });
+
+      const result = await service.importBulk(
+        'user-1',
+        [{ name: 'Carlos', phone: '+573005556677', tags: [] }],
+        'pro',
+      );
+
+      expect(supabaseClientMock.upsert).toHaveBeenCalledWith(
+        [
+          expect.objectContaining({
+            name: 'Carlos',
+            tags: [],
+          }),
+        ],
+        { onConflict: 'user_id,phone_normalized', ignoreDuplicates: true },
+      );
+      expect(result).toEqual({ imported: 1, skipped: 0 });
+    });
+  });
 });

@@ -38,6 +38,26 @@ function getTagBadgeStyle(tag: string): string {
   return TAG_BADGE_STYLES[hash % TAG_BADGE_STYLES.length];
 }
 
+function mergeImportTags(csvTags: string[], generalTagInput: string): string[] {
+  const result: string[] = [];
+  const seen = new Set<string>();
+
+  const addTag = (raw: string) => {
+    const trimmed = raw.trim();
+    if (!trimmed) return;
+    const key = trimmed.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      result.push(trimmed);
+    }
+  };
+
+  csvTags.forEach(addTag);
+  generalTagInput.split(',').forEach(addTag);
+
+  return result;
+}
+
 export default function ContactsPage() {
   const [contacts, setContacts] = useState<any[]>([]);
   const [totalCount, setTotalCount] = useState(0);
@@ -46,6 +66,12 @@ export default function ContactsPage() {
   const [form, setForm] = useState({ name: '', phone: '', tags: '' });
   const [showUpgrade, setShowUpgrade] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [pendingImport, setPendingImport] = useState<{
+    fileName: string;
+    contacts: { name: string; phone: string; tags: string[] }[];
+  } | null>(null);
+  const [importTag, setImportTag] = useState('');
+  const [importing, setImporting] = useState(false);
 
   const load = () => {
     setLoading(true);
@@ -181,17 +207,42 @@ export default function ContactsPage() {
       return;
     }
 
+    setImportTag('');
+    setPendingImport({
+      fileName: file.name,
+      contacts: parsedContacts,
+    });
+  };
+
+  const handleConfirmImport = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pendingImport || importing) return;
+
+    setImporting(true);
     try {
-      const { data } = await api.post('/contacts/import', { contacts: parsedContacts });
-      alert(`${data.imported} contactos importados con éxito`);
+      const contactsWithTags = pendingImport.contacts.map((c) => ({
+        ...c,
+        tags: mergeImportTags(c.tags, importTag),
+      }));
+
+      const { data } = await api.post('/contacts/import', { contacts: contactsWithTags });
+      setPendingImport(null);
+      setImportTag('');
+      const skippedMsg = data.skipped > 0
+        ? ` (${data.skipped} ya existían y se conservaron sin cambios)`
+        : '';
+      alert(`${data.imported} contactos importados con éxito${skippedMsg}`);
       load();
     } catch (err: any) {
       const msg = err.response?.data?.message || err.message;
       if (msg.toLowerCase().includes('límite') || msg.toLowerCase().includes('plan free')) {
+        setPendingImport(null);
         setShowUpgrade(true);
       } else {
         alert(`Error al importar: ${msg}`);
       }
+    } finally {
+      setImporting(false);
     }
   };
 
@@ -348,6 +399,66 @@ export default function ContactsPage() {
           </div>
         )}
       </div>
+
+      {/* Modal de Etiqueta para Importación CSV */}
+      {pendingImport && (
+        <div className="fixed inset-0 bg-black/40 backdrop-blur-xs flex items-center justify-center z-50 p-4 animate-in fade-in duration-150">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 border border-[#E4ECE7] shadow-xl">
+            <h3 className="text-base font-bold text-[#17201C] mb-1 tracking-tight">
+              ¿Qué etiqueta deseas asignar a estos contactos?
+            </h3>
+            <p className="text-xs text-[#64716B] mb-4 font-medium">
+              Se detectaron <span className="font-semibold text-[#17201C]">{pendingImport.contacts.length}</span>{' '}
+              {pendingImport.contacts.length === 1 ? 'contacto válido' : 'contactos válidos'} en{' '}
+              <span className="font-mono text-[11px] text-[#17201C]">{pendingImport.fileName}</span>.
+            </p>
+            <form onSubmit={handleConfirmImport} className="space-y-4">
+              <div>
+                <label className="block text-[11px] font-semibold text-[#64716B] uppercase tracking-wider mb-1.5">
+                  Etiqueta general (opcional)
+                </label>
+                <input
+                  type="text"
+                  className="input text-sm"
+                  placeholder="Ej: Barranquilla, Bogotá, Medellín, Clientes VIP"
+                  value={importTag}
+                  onChange={(e) => setImportTag(e.target.value)}
+                  disabled={importing}
+                  autoFocus
+                />
+                <p className="text-[11px] text-[#64716B] mt-1.5 leading-relaxed">
+                  Si el CSV ya incluye etiquetas individuales, se conservarán y se agregará esta etiqueta sin duplicados.
+                  Los contactos que ya existen no serán modificados.
+                </p>
+              </div>
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPendingImport(null);
+                    setImportTag('');
+                  }}
+                  disabled={importing}
+                  className="btn-secondary text-xs py-2 px-3.5"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={importing}
+                  className="btn-primary text-xs py-2 px-4"
+                >
+                  {importing
+                    ? 'Importando...'
+                    : importTag.trim()
+                      ? 'Importar con etiqueta'
+                      : 'Continuar sin etiqueta'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Modal de Upgrade */}
       {showUpgrade && (

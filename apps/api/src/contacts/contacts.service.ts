@@ -183,26 +183,42 @@ export class ContactsService {
       contacts.forEach((c) => {
         const phone_normalized = normalizePhone(c.phone);
         if (!phone_normalized || !c.name) return;
-        
-        // El último en aparecer en la lista sobreescribe a los anteriores (deduplicación)
+
+        // Deduplicar etiquetas (sin distinguir mayúsculas/minúsculas) conservando el orden
+        const seenTags = new Set<string>();
+        const cleanTags: string[] = [];
+        if (Array.isArray(c.tags)) {
+          c.tags.forEach((t) => {
+            if (typeof t !== 'string') return;
+            const trimmed = t.trim();
+            if (!trimmed) return;
+            const key = trimmed.toLowerCase();
+            if (!seenTags.has(key)) {
+              seenTags.add(key);
+              cleanTags.push(trimmed);
+            }
+          });
+        }
+
+        // El último en aparecer en la lista sobreescribe a los anteriores (deduplicación interna del CSV)
         rowsMap.set(phone_normalized, {
           name: String(c.name).trim(),
           phone: String(c.phone).trim(),
           phone_normalized,
           user_id: userId,
-          tags: Array.isArray(c.tags) ? c.tags : [],
+          tags: cleanTags,
           custom_fields: c.custom_fields || {},
         });
       });
 
       const rows = Array.from(rowsMap.values());
 
-      if (rows.length === 0) return { imported: 0 };
+      if (rows.length === 0) return { imported: 0, skipped: 0 };
 
-      console.log(`[ContactsService] Intentando upsert de ${rows.length} filas únicas (de ${contacts.length} recibidas)`);
+      console.log(`[ContactsService] Insertando hasta ${rows.length} filas únicas sin sobrescribir contactos existentes (de ${contacts.length} recibidas)`);
       const { data, error } = await this.supabase.client
         .from('contacts')
-        .upsert(rows, { onConflict: 'user_id,phone_normalized' })
+        .upsert(rows, { onConflict: 'user_id,phone_normalized', ignoreDuplicates: true })
         .select();
 
       if (error) {
@@ -210,7 +226,9 @@ export class ContactsService {
         throw new Error(error.message);
       }
 
-      return { imported: data?.length ?? 0 };
+      const imported = data?.length ?? 0;
+      const skipped = Math.max(0, rows.length - imported);
+      return { imported, skipped };
     } catch (err: any) {
       console.error("[ContactsService] Excepción en importBulk:", err);
       if (err instanceof BadRequestException) throw err;
